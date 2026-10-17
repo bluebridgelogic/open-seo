@@ -6,7 +6,7 @@ Deployed 2026-09-17 as a private SEO research tool. No paid SEO queries have bee
 
 - App: https://open-seo-selfhost.jameshollister.workers.dev
 - Local checkout: BlueBridge/marketing/open-seo
-- Fork (origin): https://github.com/jamesBlueBridge/open-seo
+- Fork (origin): https://github.com/bluebridgelogic/open-seo
 - Upstream: https://github.com/every-app/open-seo
 - Cloudflare account: ffd77fe3286256b0752ef9ab3b562902
 - Alchemy profile: bluebridge-open-seo; stage: selfhost.

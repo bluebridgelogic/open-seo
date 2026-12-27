@@ -1,7 +1,7 @@
 {
   "name": "openseo",
-  "version": "1.0.10",
-  "description": "Research keywords and competitors, audit sites, track rankings, and use connected Search Console data from your AI assistant.",
+  "version": "1.0.41",
+  "description": "Research keywords and competitors, audit sites, track rankings and AI visibility, and use connected Search Console data from your AI assistant.",
   "author": {
     "name": "OpenSEO",
     "url": "https://openseo.so"
@@ -17,16 +17,17 @@
     "backlinks",
     "search-console",
     "rank-tracking",
-    "local-seo"
+    "local-seo",
+    "ai-visibility"
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "OpenSEO",
     "shortDescription": "SEO made simple.",
-    "longDescription": "Get found on Google and recommended by AI.\n\nWith the OpenSEO plugin, ChatGPT can use SEO data and your saved project context to give advice tailored to your business.\n\nResearch keywords, analyze competitors and backlinks, and run technical site audits directly in ChatGPT.",
+    "longDescription": "Get found on Google and recommended by AI.\n\nWith the OpenSEO plugin, ChatGPT can use SEO data and your saved project context to give advice tailored to your business.\n\nResearch keywords, analyze competitors and backlinks, run technical site audits, and track AI visibility directly in ChatGPT.\n\nOther capabilities: rank tracking, local SEO and Google Maps rankings, Google Search Console and Google Analytics insights, AI prompt tracking for GEO and AEO, content gap analysis, and shareable SEO reports.",
     "developerName": "OpenSEO",
-    "category": "Productivity",
+    "category": "Business & Operations",
     "capabilities": [
       "Keyword research",
       "Competitor analysis",

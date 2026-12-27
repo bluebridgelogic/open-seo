@@ -1,36 +1,19 @@
-import type { PlanStatus } from "@/client/features/billing/plan-detection";
-
-export function getBillingRouteState(args: {
-  hasSession: boolean;
-  isSessionPending: boolean;
-  isCustomerLoading: boolean;
-  isCustomerError: boolean;
-  hasCustomerData: boolean;
-}) {
-  if (args.isSessionPending || !args.hasSession || args.isCustomerLoading) {
-    return "loading" as const;
-  }
-
-  // A failed refetch keeps the loaded page; the caller shows the error inline.
-  if (args.isCustomerError && !args.hasCustomerData) {
-    return "error" as const;
-  }
-
-  return "ready" as const;
-}
+import type { PlanStatus } from "@/shared/billing";
 
 export function getSubscribeRouteState(args: {
-  hasSession: boolean;
   isCustomerLoading: boolean;
   isCustomerError: boolean;
   hasCustomerData: boolean;
   hasManagedAccess: boolean;
   planStatus: PlanStatus;
   isUpgradeFlow: boolean;
+  /** A paying customer on a monthly plan who came to change it, from
+   *  Billing or a pricing-page plan link. */
+  isPlanChange: boolean;
   checkoutCompleted: boolean;
   finalizingTimedOut: boolean;
 }) {
-  if (!args.hasSession || args.isCustomerLoading) {
+  if (args.isCustomerLoading) {
     return "loading" as const;
   }
 
@@ -54,8 +37,11 @@ export function getSubscribeRouteState(args: {
     return "error" as const;
   }
 
+  // The return from checkout goes into the app even for a plan change.
   if (args.planStatus === "paid") {
-    return "redirectToApp" as const;
+    return args.isPlanChange && !args.checkoutCompleted
+      ? ("changePlan" as const)
+      : ("redirectToApp" as const);
   }
 
   // Back from Stripe but Autumn hasn't reflected the subscription yet — poll

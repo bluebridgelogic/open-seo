@@ -1,25 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { getBillingRouteState, getSubscribeRouteState } from "./route-state";
+import { getSubscribeRouteState } from "./route-state";
 
 describe("getSubscribeRouteState", () => {
   // hasManagedAccess is true for essentially every hosted customer: the free
   // plan is the Autumn default and grants managed_service_access too.
   const base = {
-    hasSession: true,
     isCustomerLoading: false,
     isCustomerError: false,
     hasCustomerData: true,
     hasManagedAccess: true,
     planStatus: "free" as const,
     isUpgradeFlow: false,
+    isPlanChange: false,
     checkoutCompleted: false,
     finalizingTimedOut: false,
   };
 
-  it("redirects paying customers into the app", () => {
-    expect(getSubscribeRouteState({ ...base, planStatus: "paid" })).toBe(
-      "redirectToApp",
+  it("redirects paying customers into the app unless they came to change plans", () => {
+    const paid = { ...base, planStatus: "paid" as const };
+
+    expect(getSubscribeRouteState(paid)).toBe("redirectToApp");
+    expect(getSubscribeRouteState({ ...paid, isPlanChange: true })).toBe(
+      "changePlan",
     );
+    expect(
+      getSubscribeRouteState({
+        ...paid,
+        isPlanChange: true,
+        checkoutCompleted: true,
+      }),
+    ).toBe("redirectToApp");
   });
 
   it("redirects free-plan users with managed access into the app unless they asked to upgrade", () => {
@@ -77,23 +87,5 @@ describe("getSubscribeRouteState", () => {
         isCustomerError: true,
       }),
     ).toBe("redirectToApp");
-  });
-});
-
-describe("getBillingRouteState", () => {
-  it("keeps the loaded page when a customer refetch fails", () => {
-    const failed = {
-      hasSession: true,
-      isSessionPending: false,
-      isCustomerLoading: false,
-      isCustomerError: true,
-    };
-
-    expect(getBillingRouteState({ ...failed, hasCustomerData: true })).toBe(
-      "ready",
-    );
-    expect(getBillingRouteState({ ...failed, hasCustomerData: false })).toBe(
-      "error",
-    );
   });
 });

@@ -15,7 +15,16 @@ import {
 import type { runBatch } from "@/db/runBatch";
 import type * as ServiceModule from "./GoogleAccountService";
 
+const oauth = vi.hoisted(() => ({
+  getGoogleAccessToken: vi.fn(),
+  revokeGoogleToken: vi.fn(),
+  deleteGscCache: vi.fn(),
+}));
 vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("./googleOAuth", () => oauth);
+vi.mock("@/server/features/dashboard/services/DashboardCacheService", () => ({
+  DashboardCacheService: { deleteGscCache: oauth.deleteGscCache },
+}));
 let client: Client;
 const directory = mkdtempSync(join(tmpdir(), "google-account-removal-"));
 let service: typeof ServiceModule.GoogleAccountService;
@@ -37,10 +46,10 @@ beforeAll(async () => {
   await client.executeMultiple(`
     CREATE TABLE user (id text PRIMARY KEY);
     CREATE TABLE organization (id text PRIMARY KEY);
-    CREATE TABLE projects (id text PRIMARY KEY, archived integer DEFAULT 0);
+    CREATE TABLE projects (id text PRIMARY KEY, organization_id text, archived integer DEFAULT 0);
     INSERT INTO user VALUES ('u1'), ('u2');
     INSERT INTO organization VALUES ('org1'), ('org2');
-    INSERT INTO projects (id, archived) VALUES ('p1',0), ('p2',1), ('p3',0), ('p4',0);
+    INSERT INTO projects VALUES ('p1','org1',0), ('p2','org2',1), ('p3','org1',0), ('p4','org1',0);
   `);
   const authMigration = readFileSync(
     "drizzle/sqlite/0003_light_sage.sql",
@@ -58,6 +67,8 @@ beforeAll(async () => {
   for (const file of [
     "drizzle/sqlite/0019_true_absorbing_man.sql",
     "drizzle/sqlite/0039_ga4_connections.sql",
+    "drizzle/sqlite/0082_analytics_providers.sql",
+    "drizzle/sqlite/0093_whole_hardball.sql",
   ]) {
     await client.executeMultiple(
       readFileSync(file, "utf8")
@@ -66,24 +77,41 @@ beforeAll(async () => {
         .join("\n"),
     );
   }
-  await client.execute("ALTER TABLE gsc_connections ADD gsc_account_id text");
+  await client.executeMultiple(`
+    ALTER TABLE gsc_connections ADD gsc_account_id text;
+    ${readFileSync("drizzle/sqlite/0080_lucky_scarlet_witch.sql", "utf8").replaceAll("--> statement-breakpoint", "")}
+  `);
   ({ GoogleAccountService: service } = await import("./GoogleAccountService"));
 });
 
 afterAll(() => {
   client.close();
-  rmSync(directory, { recursive: true });
+  rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
 });
 beforeEach(async () => {
+  oauth.getGoogleAccessToken.mockImplementation(
+    async ({ accountId }: { accountId: string }) => `token-${accountId}`,
+  );
   await client.executeMultiple(
-    "DROP TRIGGER IF EXISTS fail_remove; DELETE FROM gsc_connections; DELETE FROM ga4_connections; DELETE FROM account;",
+    "DROP TRIGGER IF EXISTS fail_remove; DELETE FROM gsc_connections; DELETE FROM ga4_connections; DELETE FROM analytics_key_connections; DELETE FROM account;",
   );
 });
 
-async function grant(provider: string, accountId = "google-a", userId = "u1") {
+async function grant(
+  provider: string,
+  accountId = "google-a",
+  userId = "u1",
+  updatedAt = 1,
+) {
   await client.execute({
-    sql: "INSERT INTO account (id, account_id, provider_id, user_id, updated_at, access_token, refresh_token) VALUES (?, ?, ?, ?, 1, 'access', 'refresh')",
-    args: [`${provider}-${userId}-${accountId}`, accountId, provider, userId],
+    sql: "INSERT INTO account (id, account_id, provider_id, user_id, updated_at, access_token, refresh_token) VALUES (?, ?, ?, ?, ?, 'access', 'refresh')",
+    args: [
+      `${provider}-${userId}-${accountId}`,
+      accountId,
+      provider,
+      userId,
+      updatedAt,
+    ],
   });
 }
 async function mapping(
@@ -115,7 +143,14 @@ async function mapping(
       ],
     });
 }
-async function rows(table: "account" | "gsc_connections" | "ga4_connections") {
+async function rows(
+  table:
+    | "account"
+    | "gsc_connections"
+    | "ga4_connections"
+    | "analytics_key_connections"
+    | "website_connections",
+) {
   return (await client.execute(`SELECT * FROM ${table} ORDER BY id`)).rows;
 }
 
@@ -179,6 +214,38 @@ for (const provider of ["gsc", "ga4"] as const) {
     });
   });
 }
+
+it("disconnects a removed member's mappings in that organization only", async () => {
+  for (const provider of ["gsc", "ga4"] as const) {
+    await mapping(provider, "p1"); // org1, the member leaving
+    await mapping(provider, "p2"); // org2, where they stay
+    await mapping(provider, "p3", "google-a", "u2"); // org1, a teammate
+  }
+  await client.execute(`
+    INSERT INTO analytics_key_connections
+      (id, project_id, organization_id, connected_by_user_id, provider, host, site_id, site_name, time_zone)
+    SELECT id, project_id, organization_id, connected_by_user_id, 'posthog', 'https://us.posthog.com', '42', 'Example', 'UTC'
+    FROM ga4_connections
+  `);
+  await client.execute(`
+    INSERT INTO website_connections (id, project_id, user_id, provider)
+    SELECT id, project_id, connected_by_user_id, 'webflow' FROM ga4_connections
+  `);
+  await service.disconnectMember("u1", "org1");
+  for (const table of [
+    "gsc_connections",
+    "ga4_connections",
+    "analytics_key_connections",
+    "website_connections",
+  ] as const) {
+    expect((await rows(table)).map((row) => row.project_id)).toEqual([
+      "p2",
+      "p3",
+    ]);
+  }
+  // Only the disconnected project's cached Search Console data goes.
+  expect(oauth.deleteGscCache.mock.calls).toEqual([["p1"]]);
+});
 
 it("includes legacy GSC mappings in removal without touching another user's legacy mappings", async () => {
   await grant("google-search-console");
@@ -252,3 +319,41 @@ it.each(["same-account", "other-account", "other-user"] as const)(
     );
   },
 );
+
+it("revokes a removed grant only once no stored grant uses that Google account", async () => {
+  await grant("google-search-console");
+  await grant("google-analytics");
+  const input = {
+    provider: "gsc" as const,
+    accountId: "google-a",
+    userId: "u1",
+  };
+  await service.remove(input);
+  expect(oauth.revokeGoogleToken).not.toHaveBeenCalled();
+  await service.remove({ ...input, provider: "ga4" });
+  expect(oauth.revokeGoogleToken.mock.calls).toEqual([["token-google-a"]]);
+});
+
+it("purges and revokes grants no project uses that were last updated before the cutoff", async () => {
+  await grant("google-search-console", "unused");
+  await grant("google-search-console", "mapped");
+  await grant("google-analytics", "recent", "u1", 2_000);
+  await mapping("gsc", "p1", "mapped");
+  expect(await service.purgeUnusedGrants(new Date(1_000))).toBe(1);
+  expect((await rows("account")).map((row) => row.account_id)).toEqual([
+    "recent",
+    "mapped",
+  ]);
+  expect(oauth.revokeGoogleToken.mock.calls).toEqual([["token-unused"]]);
+});
+
+it("keeps a grant whose owner reconnects Google while the purge is running", async () => {
+  await grant("google-search-console", "unused");
+  oauth.getGoogleAccessToken.mockImplementationOnce(async () => {
+    await client.execute("UPDATE account SET refresh_token = 'reconnected'");
+    return "new-token";
+  });
+  expect(await service.purgeUnusedGrants(new Date(1_000))).toBe(0);
+  expect(await rows("account")).toHaveLength(1);
+  expect(oauth.revokeGoogleToken).not.toHaveBeenCalled();
+});

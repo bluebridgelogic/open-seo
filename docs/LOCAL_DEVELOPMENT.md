@@ -4,7 +4,7 @@
 
 - Node.js 20+
 - [Corepack](https://nodejs.org/api/corepack.html) (bundled through Node.js 24; install it separately on Node.js 25+)
-- A DataForSEO account/API credentials
+- A DataForSEO account/API credentials (or a [treg token](./DATAFORSEO_API_KEY.md#no-dataforseo-account-use-treg))
 
 ## Local Development Workflow
 
@@ -48,6 +48,10 @@ pnpm dev:agents
 `pnpm dev:agents` runs through [portless](https://github.com/vercel-labs/portless) at `http://open-seo.localhost:1355` by default.
 
 When using a git worktree, [portless](https://github.com/vercel-labs/portless) prefixes the branch name, for example `http://feature-name.open-seo.localhost:1355`.
+
+Local SEO maps need a Google Maps server key. Follow
+[Google Maps setup](./GOOGLE_MAPS_SETUP.md) to enable the Map Tiles API and set
+`GOOGLE_MAPS_API_KEY`.
 
 ## Report share images
 
@@ -93,7 +97,7 @@ Use the root formatter for BadSEO; the website has its own formatter:
 
 ```sh
 # From the repository root
-pnpm exec prettier --write "tests/badseo/**/*.{ts,tsx,json,jsonc,md}"
+pnpm format:write tests/badseo
 pnpm --dir web run format:write
 ```
 

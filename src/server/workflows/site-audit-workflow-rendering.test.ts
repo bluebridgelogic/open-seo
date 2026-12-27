@@ -8,6 +8,9 @@ const PAGE_HTML =
 // What SiteGround's bot protection answers a datacenter crawler, with a 202.
 const SITEGROUND_CHALLENGE =
   '<html><head><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2Fpage"></meta></head></html>';
+// AWS WAF's challenge action, also a 202: an empty title and a script.
+const AWS_WAF_CHALLENGE =
+  '<html><head><title></title><script src="https://example.token.awswaf.com/challenge.js"></script></head><body></body></html>';
 function stubFetch({
   status,
   body = PAGE_HTML,
@@ -81,12 +84,23 @@ describe("crawlPage with JavaScript rendering", () => {
     expect(await crawl(rendered())).toMatchObject({ javascriptShell: false });
   });
 
-  it("does not analyze a challenge page returned by the renderer", async () => {
-    stubFetch({ status: 200 });
-    expect(
-      await crawl(rendered("<title>Just a moment...</title>")),
-    ).toMatchObject({ statusCode: 200, fetchClass: "blocked", wordCount: 0 });
-  });
+  // Cloudflare's interstitial, Imunify360's bot check, then Brilliant
+  // Directories' browser check.
+  it.each([
+    "Just a moment...",
+    "One moment, please...",
+    "Checking your browser",
+  ])(
+    'does not analyze a "%s" challenge page returned by the renderer',
+    async (title) => {
+      stubFetch({ status: 200 });
+      expect(await crawl(rendered(`<title>${title}</title>`))).toMatchObject({
+        statusCode: 200,
+        fetchClass: "blocked",
+        wordCount: 0,
+      });
+    },
+  );
 
   it.each([
     { status: 202, body: SITEGROUND_CHALLENGE },
@@ -114,8 +128,8 @@ describe("crawlPage with JavaScript rendering", () => {
     });
   });
 
-  it("marks SiteGround's challenge blocked instead of auditing it when rendering is off", async () => {
-    stubFetch({ status: 202, body: SITEGROUND_CHALLENGE });
+  it("marks a 202 bot challenge blocked instead of auditing it when rendering is off", async () => {
+    stubFetch({ status: 202, body: AWS_WAF_CHALLENGE });
     expect(await crawl()).toMatchObject({
       statusCode: 202,
       fetchClass: "blocked",

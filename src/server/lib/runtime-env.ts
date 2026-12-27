@@ -1,31 +1,22 @@
-import { isHostedAuthMode } from "@/lib/auth-mode";
+import {
+  isEveryAppAuthMode,
+  isHostedAuthMode,
+  usesBetterAuth,
+} from "@/lib/auth-mode";
 
-let workersEnvPromise: Promise<Record<string, unknown> | null> | null = null;
+let workersEnv: Record<string, unknown> | null | undefined;
 
 export async function getOptionalEnvValue(
   name: string,
 ): Promise<string | undefined> {
-  return getEnvValueSync((await getWorkersEnv()) ?? {}, name);
-}
-
-/**
- * Sync variant for callers that already hold an env record (e.g. a Durable
- * Object's `this.env`, needed because Think's `getModel()` hook is sync).
- * Same policy as the async form: process.env first (where local `.env.local`
- * secrets land in dev), skipping empty strings, then the given env.
- */
-export function getEnvValueSync(
-  // `object` so interface-typed envs (e.g. Cloudflare.Env) are accepted
-  // without a cast.
-  env: object,
-  name: string,
-): string | undefined {
+  // Local development can supply values through process.env. An empty
+  // string falls through to the Worker binding.
   const processValue =
     typeof process !== "undefined" ? process.env?.[name] : undefined;
   if (processValue) {
     return processValue;
   }
-  const value: unknown = Reflect.get(env, name);
+  const value = (await getWorkersEnv())?.[name];
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
@@ -41,11 +32,19 @@ export async function isHostedServerAuthMode(): Promise<boolean> {
   return isHostedAuthMode(await getOptionalEnvValue("AUTH_MODE"));
 }
 
-async function getWorkersEnv(): Promise<Record<string, unknown> | null> {
-  if (!workersEnvPromise) {
-    workersEnvPromise = loadWorkersEnv();
-  }
-  return workersEnvPromise;
+export async function isEveryAppServerAuthMode(): Promise<boolean> {
+  return isEveryAppAuthMode(await getOptionalEnvValue("AUTH_MODE"));
+}
+
+export async function usesBetterAuthServer(): Promise<boolean> {
+  return usesBetterAuth(await getOptionalEnvValue("AUTH_MODE"));
+}
+
+export async function getWorkersEnv(): Promise<Record<string, unknown> | null> {
+  // Share the loaded value, never the promise: on Workers a promise can't
+  // settle once the request that created it ends.
+  if (workersEnv === undefined) workersEnv = await loadWorkersEnv();
+  return workersEnv;
 }
 
 async function loadWorkersEnv(): Promise<Record<string, unknown> | null> {

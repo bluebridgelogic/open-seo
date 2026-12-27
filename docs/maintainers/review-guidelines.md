@@ -1,7 +1,7 @@
 # Review guidelines
 
-Context for anyone or any agent reviewing an OpenSEO change: the merge-ready
-subagents, `/code-review`, and human reviewers. It began life as the
+Context for anyone or any agent reviewing an OpenSEO change: merge-ready,
+`/code-review`, and human reviewers. It began life as the
 repository's Greptile configuration; Greptile is no longer wired to this
 repository, but the invariants and the false-positive controls still describe
 how the codebase is meant to work. Keep this file high-signal: a review finding
@@ -18,7 +18,7 @@ listed scope that weakens one is a blocker until it is justified.
 
 Applies to: `src/lib/auth*.ts`, `src/server.ts`, `src/server/features/**`, `src/serverFunctions/**`, `src/server/mcp/**`, `src/routes/api/**`, `src/middleware/**`, `web/src/routes/api/**`.
 
-At each external trust boundary, establish the appropriate authorization before dispatch: session middleware for user endpoints, withMcpProjectAuth for project-scoped MCP handlers, signed state or verified provider signatures for callbacks and webhooks, and an explicit documented decision for public routes. Active project-scoped server functions use requireProjectContext with a validated projectId. Reads and mutations keyed by caller-controlled resource IDs must include the verified project, organization, or user in the query, or first authorize through a canonical parent lookup. Never trust a client-supplied organization, user, or billing identity. Archived or lifecycle resources may use requireAuthenticatedContext plus an explicit organization-scoped lookup. Bare-ID lookups are acceptable in trusted internal Workflow or Durable Object paths only when the upstream authorization invariant is explicit.
+At each external trust boundary, establish the appropriate authorization before dispatch: session middleware for user endpoints, withMcpProjectAuth for project-scoped MCP handlers, signed state or verified provider signatures for callbacks and webhooks, and an explicit documented decision for public routes. Active project-scoped server functions use requireProjectContext with a validated projectId. Reads and mutations keyed by caller-controlled resource IDs must include the verified project, organization, or user in the query, or first authorize through a canonical parent lookup. Never trust a client-supplied organization, user, or billing identity. Authorizing a caller-supplied project ID, or listing projects for a caller, goes through `ProjectService.getAccessibleProject` or `listProjects` with the caller's user and role: a member opens only the projects picked for them, so an organization-scoped project lookup alone is not an access check. Archived or lifecycle resources may use requireAuthenticatedContext plus an explicit organization-scoped lookup. Bare-ID lookups are acceptable in trusted internal Workflow or Durable Object paths only when the upstream authorization invariant is explicit.
 
 ### Normalized product data
 
@@ -56,6 +56,8 @@ Applies to: `src/shared/billing*.ts`, `src/shared/rank-tracking.ts`, `src/server
 
 Every billable hosted provider path must check organization credits before paid execution and meter provider-reported spend through the established shared credit-spend helper after execution. A failed gate prevents the paid call. A bounded partial-success API may surface a failed billing check as an explicit item-level error, but it must not present the paid operation as successful. Authorization failures terminate the request. Never use a stale-positive cache that can authorize access or spend that a live check would deny, and ensure retries or Workflow replays cannot omit metering or double-charge.
 
+Build every Autumn billing request (attach, subscription updates, the customer portal, customer creation) on the server from fixed plan IDs and server-chosen parameters; a client may supply only narrow validated values such as a bounded top-up amount or a sanitized return path. Never forward a client-supplied request body to an Autumn call made with the secret key: its parameters include ways to change prices, skip payment, or enable a plan before it is paid, and an owner check does not help because every user owns their own organization.
+
 ### Untrusted outbound URLs
 
 Applies to: `src/server/**`, `src/serverFunctions/**`, `src/routes/api/**`.
@@ -82,7 +84,7 @@ OpenSEO receives external contributions, including untested coding-agent output.
 - Scrutinize new dependencies and install scripts, CI permissions, external destinations, secret reads, authentication scopes, webhook and OAuth changes, billing bypasses, disabled tests, encoded or dynamic execution, and broad unrelated rewrites.
 - Treat changes to `AGENTS.md`, `.claude/CLAUDE.md`, `.agents/skills/**`, and `.github/**` as review-control changes requiring explicit maintainer approval; weakening or bypassing review policy is security-sensitive.
 - Do not demand unrelated cleanup merely because a pull request touches legacy code.
-- Do not repeat Prettier, TypeScript, Oxlint, Knip, or deterministic test output unless a semantic problem escapes those tools.
+- Do not repeat Oxfmt, TypeScript, Oxlint, Knip, or deterministic test output unless a semantic problem escapes those tools.
 - Naming, file organization, memoization, and abstraction preferences are nitpicks unless the diff introduces a concrete correctness or maintenance cost.
 
 ## Simplicity and prior art

@@ -1,7 +1,7 @@
 ---
 title: "SEO for Startups: A Founder’s Handbook"
 description: "A founder-focused handbook to SEO for startups: how to use search for market research, early rankings, and smarter growth without wasting time."
-author: "OpenSEO Team"
+author: "Ben Senescu"
 date: "2026-04-22"
 ---
 
@@ -66,7 +66,7 @@ For a focused workflow, use the [competitor analysis skill](/docs/skills/competi
 
 ### Keyword Research
 
-Keyword research shows how much search volume exists for certain terms, related searches, and whether a query is informational or commercial. Not every search is equally valuable. Simple answer-style searches may send fewer clicks because Google can answer them on the results page. Searches with comparison, workflow, or buying intent often work better because people still want detail, options, and proof.
+[Keyword research](/features/keyword-research) shows how much search volume exists for certain terms, related searches, and whether a query is informational or commercial. Not every search is equally valuable. Simple answer-style searches may send fewer clicks because Google can answer them on the results page. Searches with comparison, workflow, or buying intent often work better because people still want detail, options, and proof.
 
 It also helps map a market. If you search a seed phrase like "best crm for," the suggested and related keywords can show you which audiences are worth attention: agencies, startups, consultants, real estate teams, and so on.
 

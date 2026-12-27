@@ -1,16 +1,18 @@
-const OAUTH_AUTHORIZE_PATH = "/api/auth/oauth2/authorize";
+export const OAUTH_AUTHORIZE_PATH = "/api/auth/oauth2/authorize";
 const OAUTH_SIGNED_QUERY_END = "sig";
 const OAUTH_AUTHORIZE_MARKERS = ["response_type", "client_id", "redirect_uri"];
 
 export function normalizeAuthRedirect(value: string | null | undefined) {
-  // Backslashes are rejected because URL parsers treat them as slashes:
-  // "/\evil.com" resolves cross-origin, an open redirect via
+  // Backslashes are rejected because URL parsers treat them as slashes, and
+  // tabs and newlines because URL parsers strip them: "/\evil.com" and
+  // "/\t/evil.com" both resolve cross-origin, an open redirect via
   // window.location sinks.
   if (
     !value ||
     !value.startsWith("/") ||
     value.startsWith("//") ||
-    value.includes("\\")
+    value.includes("\\") ||
+    /[\t\n\r]/.test(value)
   ) {
     return "/";
   }
@@ -66,6 +68,21 @@ export function getCurrentAuthRedirect(
     : null,
 ) {
   return getAuthRedirectFromSearch(location?.search, redirect);
+}
+
+/**
+ * Where an account that already exists goes from /sign-up. The pricing page's
+ * Base monthly button signs up with ?plan=base: a new account starts free and
+ * goes through onboarding, but an account that already exists chose the
+ * plan, so it goes to that plan's checkout instead of back to the app.
+ */
+export function getExistingAccountRedirect(
+  redirectTo: string,
+  plan: "base" | undefined,
+) {
+  return plan && redirectTo === "/"
+    ? `/subscribe?upgrade=true&plan=${plan}`
+    : redirectTo;
 }
 
 export function getCurrentAuthRedirectFromHref(href: string) {

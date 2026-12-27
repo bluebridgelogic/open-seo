@@ -10,13 +10,7 @@ export {
   type KeywordMetricRow,
 } from "@/server/lib/dataforseo/keyword-metrics";
 
-export {
-  buildLlmTarget,
-  CHATGPT_LANGUAGE_CODE,
-  CHATGPT_LOCATION_CODE,
-  MAX_TASKS_PER_POST,
-  type LlmPlatform,
-} from "@/server/lib/dataforseo/shared";
+export { MAX_TASKS_PER_POST } from "@/server/lib/dataforseo/shared";
 
 export { SERP_ANALYSIS_DEPTH } from "@/server/lib/dataforseo/serp";
 
@@ -25,8 +19,19 @@ export { normalizeBacklinksTarget } from "@/server/lib/dataforseoBacklinksTarget
 // Section fetchers called outside the metered client. Task collection is free
 // at DataForSEO (the task was charged at task_post), so routing these through
 // the metering seam would charge the customer twice; business categories are
-// free ($0), so a zero-credit org can still list them.
-export { fetchRankCheckTaskResult } from "@/server/lib/dataforseo/serp";
+// free ($0), so a zero-credit org can still use them.
+export {
+  fetchGoogleJobsTaskResult,
+  fetchLocalSerpTaskResult,
+  fetchRankCheckTaskResult,
+  fetchSerpTaskResult,
+} from "@/server/lib/dataforseo/serp";
+export { MAX_GOTO_URLS_PER_REQUEST } from "@/shared/rank-tracking";
+export {
+  fetchAiTrackingTaskResult,
+  type AiTrackingAnswer,
+  type PostedAiTrackingTask,
+} from "@/server/lib/dataforseo/ai-tracking";
 export {
   fetchBusinessDataTaskResult,
   fetchBusinessListingsCategories,
@@ -43,7 +48,11 @@ export type {
 export type { AdsKeywordIdeaItem } from "@/server/lib/dataforseo/google-ads";
 
 export type {
+  GoogleJobsItem,
+  GoogleJobsQuery,
+  LocalSerpTaskOutcome,
   SerpLiveItem,
+  SerpTaskQuery,
   RankCheckResult,
   RankCheckTaskInput,
   PostedRankCheckTask,

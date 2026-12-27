@@ -23,10 +23,15 @@ declare namespace Cloudflare {
 		// Hand-patched: hosted-prod-only binding declared in deploy/alchemy/alchemy.run.ts,
 		// absent in the wrangler.jsonc surfaces (local dev, Docker self-host).
 		MCP_RATE_LIMIT?: RateLimit;
+		AUTH_RATE_LIMIT?: RateLimit;
+		SAVE_KEYWORDS_RATE_LIMIT?: RateLimit;
+		CSP_REPORT_RATE_LIMIT?: RateLimit;
+		EMBED_RATE_LIMIT?: RateLimit;
 		// Hand-patched: the class moved to src/audit-worker.ts and a full regen pulls
 		// unrelated runtime-type drift (see cf-typegen); keep this in sync until then.
 		SITE_AUDIT_WORKFLOW: Workflow<Parameters<import("./audit-worker").SiteAuditWorkflow['run']>[0]['payload']>;
 		RANK_CHECK_WORKFLOW: Workflow<Parameters<import("./server").RankCheckWorkflow['run']>[0]['payload']>;
+		AI_VISIBILITY_WORKFLOW: Workflow<Parameters<import("./server").AiVisibilityWorkflow['run']>[0]['payload']>;
 	}
 }
 interface Env extends Cloudflare.Env {}

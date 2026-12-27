@@ -1,3 +1,4 @@
+import { LIGHTHOUSE_LIVE_USD } from "@/shared/audit-schedule";
 import {
   fetchBusinessListingsSearch,
   fetchMyBusinessInfo,
@@ -27,27 +28,38 @@ import {
   fetchAdsKeywordIdeas,
   fetchAdsSearchVolume,
 } from "@/server/lib/dataforseo/google-ads";
+import { clampSerpDepth } from "@/server/lib/serp-results";
 import {
-  clampSerpDepth,
-  fetchLiveSerp,
   fetchLocalSerp,
-  fetchRankCheckSerp,
+  postLocalRankCheckTasks,
+  postLocalSerpTasks,
   postRankCheckTasks,
+  postGoogleJobsTask,
+  postSerpTask,
   SERP_ANALYSIS_DEPTH,
 } from "@/server/lib/dataforseo/serp";
 import { fetchLighthouseResult } from "@/server/lib/dataforseo/lighthouse";
+import { resolveGotoUrls } from "@/server/lib/dataforseo/appendix";
 import {
-  fetchLlmAggregatedMetrics,
-  fetchLlmCrossAggregatedMetrics,
-  fetchLlmMentionsSearch,
   fetchLlmResponse,
-  fetchLlmTopPages,
   LLM_RESPONSE_WEB_SEARCH_DEFAULT,
-  resolveLlmMentionsLimit,
 } from "@/server/lib/dataforseo/ai";
 import type { LlmResponseModelSlug } from "@/server/lib/dataforseo/llm-models";
 import {
-  costPerSerpAtDepth,
+  fetchAiTrackingLiveAnswer,
+  postAiTrackingTasks,
+} from "@/server/lib/dataforseo/ai-tracking";
+import {
+  AI_LIVE_RECORD_COST_USD,
+  AI_RECORD_COST_USD,
+} from "@/shared/ai-visibility";
+import {
+  LOCAL_SERP_LIVE_USD,
+  LOCAL_SERP_STANDARD_TASK_USD,
+} from "@/shared/local-seo";
+import {
+  costPerSerpRead,
+  GOTO_URL_CONVERTER_USD,
   serpKeywordCostMultiplier,
 } from "@/shared/rank-tracking";
 
@@ -99,17 +111,6 @@ const EXTENDED_REVIEWS_PRIORITY_PER_20_USD = 0.01;
 const UPDATES_PRIORITY_TASK_USD = 0.003;
 const UPDATES_PRIORITY_PER_10_USD = 0.0015;
 
-// OnPage Lighthouse, live (dataforseo.com/pricing/on-page/lighthouse-api);
-// fixtures show $0.00425 billed.
-const LIGHTHOUSE_LIVE_USD = 0.005;
-
-// AI Optimization (dataforseo.com/pricing/ai-optimization/llm-mentions):
-// $0.1 per request + $0.001 per row on every llm_mentions endpoint.
-const LLM_MENTIONS_TASK_USD = 0.1;
-const LLM_MENTIONS_ROW_USD = 0.001;
-// measured: the aggregate endpoints and top_pages return one result row, and
-// every observed call billed $0.101.
-const LLM_MENTIONS_ONE_ROW_USD = LLM_MENTIONS_TASK_USD + LLM_MENTIONS_ROW_USD;
 // measured, token-priced: $0.0006 + the model's own bill. Measured with a
 // long-answer prompt at the 4096-token output cap on the model Prompt Explorer
 // sends per slug, then padded ~1.25x without web search and ~1.3x with it,
@@ -126,11 +127,28 @@ const LLM_RESPONSE_USD: Record<
   perplexity: { webSearch: 0.04, noSearch: 0.04 },
 };
 
+/** Estimated USD for one live LLM response at the 4096-token output cap. */
+export function llmResponseUsd(
+  modelSlug: LlmResponseModelSlug,
+  webSearch: boolean,
+): number {
+  const price = LLM_RESPONSE_USD[modelSlug];
+  return webSearch ? price.webSearch : price.noSearch;
+}
+
 // SERP Google Maps and Local Finder, live. measured: Maps bills one request
 // through depth 100 ($0.002 at depth 20 and 100), and no caller asks for
 // more. Local Finder bills every page of 10 at the first-page rate ($0.02 at
 // depth 100).
-const LOCAL_SERP_PAGE_USD = 0.002;
+const LOCAL_SERP_PAGE_USD = LOCAL_SERP_LIVE_USD;
+// SERP Google Maps, queued at high priority. measured: task_post bills $0.0012
+// per task at depth 20 (2x the standard-queue rate LOCAL_SERP_STANDARD_TASK_USD).
+const LOCAL_SERP_TASK_USD = 0.0012;
+// SERP Google Jobs, queued at high priority
+// (dataforseo.com/pricing/google-serp/google-jobs-serp-api): twice the
+// standard queue's $0.0006 per page of 10 jobs, and a partial page is a full
+// one. measured: $0.0024 billed at depth 20.
+const GOOGLE_JOBS_PRIORITY_PAGE_USD = 0.0012;
 
 type ProviderUsdEstimator<I> = (input: I) => number;
 
@@ -150,10 +168,13 @@ function backlinksUsd(rows: number) {
   return BACKLINKS_TASK_USD + rows * BACKLINKS_ROW_USD;
 }
 
-/** SERP endpoints bill per page of 10; a partial page is a full page. */
-function serpUsd(depth: number, method: "live" | "queued", keyword: string) {
+/**
+ * One standard-queue organic SERP read with resolve_poisoned_results. SERP
+ * endpoints bill per page of 10; a partial page is a full page.
+ */
+function serpUsd(depth: number, keyword: string) {
   return (
-    costPerSerpAtDepth(Math.ceil(depth / 10) * 10, method) *
+    costPerSerpRead(Math.ceil(depth / 10) * 10) *
     serpKeywordCostMultiplier(keyword)
   );
 }
@@ -231,20 +252,20 @@ export const dataforseoPricing = {
     relevantPages: priced(fetchRelevantPages, (input) => labsUsd(input.limit)),
   },
   serp: {
-    live: priced(fetchLiveSerp, (input) =>
-      serpUsd(
-        clampSerpDepth(input.depth ?? SERP_ANALYSIS_DEPTH),
-        "live",
-        input.keyword,
-      ),
-    ),
-    rankCheck: priced(fetchRankCheckSerp, (input) =>
-      serpUsd(clampSerpDepth(input.depth), "live", input.keyword),
+    // High priority (priority 2) doubles the standard-queue rate; finalUrls
+    // searches go on the standard queue.
+    taskPost: priced(
+      postSerpTask,
+      (input) =>
+        (input.finalUrls ? 1 : 2) *
+        serpUsd(
+          clampSerpDepth(input.depth ?? SERP_ANALYSIS_DEPTH),
+          input.keyword,
+        ),
     ),
     rankCheckTaskPost: priced(postRankCheckTasks, (input) =>
       input.tasks.reduce(
-        (sum, task) =>
-          sum + serpUsd(clampSerpDepth(input.depth), "queued", task.keyword),
+        (sum, task) => sum + serpUsd(clampSerpDepth(input.depth), task.keyword),
         0,
       ),
     ),
@@ -252,6 +273,23 @@ export const dataforseoPricing = {
       input.searchType === "maps"
         ? LOCAL_SERP_PAGE_USD
         : Math.ceil(input.depth / 10) * LOCAL_SERP_PAGE_USD,
+    ),
+    // Search operators bill 5x, as on organic SERPs.
+    googleJobsTaskPost: priced(
+      postGoogleJobsTask,
+      (input) =>
+        Math.ceil(input.depth / 10) *
+        GOOGLE_JOBS_PRIORITY_PAGE_USD *
+        serpKeywordCostMultiplier(input.keyword),
+    ),
+    gotoUrls: priced(resolveGotoUrls, () => GOTO_URL_CONVERTER_USD),
+    localTaskPost: priced(
+      postLocalSerpTasks,
+      (input) => input.locationCoordinates.length * LOCAL_SERP_TASK_USD,
+    ),
+    localRankCheckTaskPost: priced(
+      postLocalRankCheckTasks,
+      (input) => input.tasks.length * LOCAL_SERP_STANDARD_TASK_USD,
     ),
   },
   labs: {
@@ -266,26 +304,21 @@ export const dataforseoPricing = {
     live: priced(fetchLighthouseResult, () => LIGHTHOUSE_LIVE_USD),
   },
   aiSearch: {
-    mentionsSearch: priced(
-      fetchLlmMentionsSearch,
-      (input) =>
-        LLM_MENTIONS_TASK_USD +
-        resolveLlmMentionsLimit(input.limit) * LLM_MENTIONS_ROW_USD,
+    // One standard-queue answer per task, on every tracked engine.
+    trackingTaskPost: priced(
+      postAiTrackingTasks,
+      (input) => input.tasks.length * AI_RECORD_COST_USD,
     ),
-    aggregatedMetrics: priced(
-      fetchLlmAggregatedMetrics,
-      () => LLM_MENTIONS_ONE_ROW_USD,
+    // One live answer, on every tracked engine.
+    trackingLive: priced(
+      fetchAiTrackingLiveAnswer,
+      () => AI_LIVE_RECORD_COST_USD,
     ),
-    topPages: priced(fetchLlmTopPages, () => LLM_MENTIONS_ONE_ROW_USD),
-    crossAggregatedMetrics: priced(
-      fetchLlmCrossAggregatedMetrics,
-      () => LLM_MENTIONS_ONE_ROW_USD,
+    llmResponse: priced(fetchLlmResponse, (input) =>
+      llmResponseUsd(
+        input.modelSlug,
+        input.webSearch ?? LLM_RESPONSE_WEB_SEARCH_DEFAULT,
+      ),
     ),
-    llmResponse: priced(fetchLlmResponse, (input) => {
-      const price = LLM_RESPONSE_USD[input.modelSlug];
-      return (input.webSearch ?? LLM_RESPONSE_WEB_SEARCH_DEFAULT)
-        ? price.webSearch
-        : price.noSearch;
-    }),
   },
 } as const;

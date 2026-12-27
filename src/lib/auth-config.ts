@@ -1,23 +1,62 @@
-import { organization } from "better-auth/plugins";
-import { baseAuthOptions } from "@/lib/auth-options";
+import { APIError } from "better-auth/api";
+import { lastLoginMethod, organization } from "better-auth/plugins";
+import { baseAuthOptions, userNameSchema } from "@/lib/auth-options";
 import { orgAccessControl, orgRoles } from "@/lib/org-permissions";
 
 type OrganizationOptions = NonNullable<Parameters<typeof organization>[0]>;
 
 const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 7;
 
+export const lastLoginMethodPlugin = lastLoginMethod({
+  maxAge: 90 * 24 * 60 * 60,
+  // Hosted email signup starts a session only once the link is opened.
+  // Replace any earlier social sign-in hint at that point.
+  customResolveMethod: ({ path }) =>
+    path === "/verify-email" ? "email" : null,
+});
+
 export function createBaseAuthConfig(options?: {
   organization?: Pick<OrganizationOptions, "organizationHooks">;
 }) {
   return {
     ...baseAuthOptions,
+    databaseHooks: {
+      user: {
+        update: {
+          // Better Auth's /update-user takes any value as the name.
+          before: async ({ name }: { name?: unknown }) => {
+            if (name === undefined) return;
+            const parsed = userNameSchema.safeParse(name);
+            if (!parsed.success) {
+              throw new APIError("BAD_REQUEST", {
+                message: parsed.error.issues[0]?.message,
+              });
+            }
+            return { data: { name: parsed.data } };
+          },
+        },
+      },
+    },
+    // getTeam hides the roster from read-only members and shows invitations
+    // only to invitation managers. The raw routes expose invitation IDs that
+    // can be used to accept an invite. In password mode, a member could sign
+    // up with the invitee's unverified email and accept an admin invitation.
+    // Server-side auth.api calls don't go through these routes.
+    disabledPaths: [
+      "/organization/get-full-organization",
+      "/organization/list-members",
+      "/organization/list-invitations",
+      "/organization/list-user-invitations",
+    ],
     advanced: {
       ipAddress: {
         // On Cloudflare Workers the client IP arrives in CF-Connecting-IP;
         // x-forwarded-for (better-auth's default) is absent, so without this
         // getIp() returns null and rate limiting is silently skipped on every
-        // /api/auth endpoint. Header lookup is case-insensitive.
-        ipAddressHeaders: ["cf-connecting-ip"],
+        // /api/auth endpoint. Header lookup is case-insensitive. The
+        // standalone Docker edition's Nginx strips CF-Connecting-IP and sets
+        // X-Real-IP instead (deploy/standalone/nginx.conf).
+        ipAddressHeaders: ["cf-connecting-ip", "x-real-ip"],
       },
       // Better Auth writes the OAuth state verification row with a 10-minute
       // expiry but sets the matching signed cookie with maxAge 300, and checks
@@ -57,11 +96,24 @@ export function createBaseAuthConfig(options?: {
         // a credit-farming loop. Deletion stays a support action.
         disableOrganizationDeletion: true,
         invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
+        // Replace the old link and its grants when an invite is sent again.
+        cancelPendingInvitationsOnReInvite: true,
         // DB-backed bound on outstanding pending invitations per org — the
         // only rate control that actually holds on Workers (in-memory rate
         // limiting is per-isolate).
         invitationLimit: 20,
-        ...options?.organization,
+        organizationHooks: {
+          ...options?.organization?.organizationHooks,
+          // The unique default slug ties a workspace to its founder even
+          // after transferring ownership. Only the display name is editable.
+          beforeUpdateOrganization: async ({ organization: changes }) => {
+            if (changes.slug !== undefined) {
+              throw new APIError("BAD_REQUEST", {
+                message: "The workspace identifier cannot be changed.",
+              });
+            }
+          },
+        },
       }),
     ],
   };

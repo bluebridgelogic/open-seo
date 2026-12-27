@@ -21,7 +21,7 @@ Deployed 2026-09-17 as a private SEO research tool. No paid SEO queries have bee
 
 .env.selfhost is ignored by Git and restricted to mode 0600. The DataForSEO Base64 credential is configured as a secret binding in Cloudflare. Its structure was checked without displaying it; no provider request was made to validate the account balance or data access. Never commit this file or paste its contents into logs.
 
-Google Search Console and the OpenRouter-backed assistant are optional and unconfigured. The MCP endpoint is deployed, but managed OAuth/client integration has not been configured.
+Google Search Console is configured (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, BETTER_AUTH_SECRET in .env.selfhost). Every deploy replaces the Worker's variables and secrets with the env file, so never set them only in the Cloudflare dashboard. BETTER_AUTH_SECRET encrypts the saved Google tokens: keep it unchanged, or Google must be reconnected (it was replaced on 2026-12-27). The OpenRouter-backed assistant is optional and unconfigured. The MCP endpoint is deployed, but managed OAuth/client integration has not been configured.
 
 ## Verification
 
@@ -41,13 +41,23 @@ Remaining user check: sign in as james@bluebridgelogic.com, confirm the dashboar
 Use the pinned package manager through Corepack. This machine does not currently expose pnpm directly on PATH, so the upstream deploy:selfhost script builds successfully but stops when its nested pnpm command runs. The equivalent explicit sequence used here is:
 
 ```sh
+export ALCHEMY_PROFILE=bluebridge-open-seo
+export CLOUDFLARE_ACCOUNT_ID=ffd77fe3286256b0752ef9ab3b562902
+git fetch upstream && git merge upstream/main
 corepack pnpm install --frozen-lockfile
-ALCHEMY_PROFILE=bluebridge-open-seo node scripts/selfhost-deploy-preflight.mjs
+node scripts/selfhost-deploy-preflight.mjs
+corepack pnpm build:report-widgets
 corepack pnpm exec vite build --mode selfhost
 corepack pnpm exec tsc --noEmit
-ALCHEMY_PROFILE=bluebridge-open-seo corepack pnpm alchemy deploy --env-file .env.selfhost --stage selfhost --profile bluebridge-open-seo --dry-run
-ALCHEMY_PROFILE=bluebridge-open-seo corepack pnpm alchemy deploy --env-file .env.selfhost --stage selfhost --profile bluebridge-open-seo --yes
+corepack pnpm test
+corepack pnpm exec wrangler d1 export open-seo-db-selfhost --remote --output ~/backups/open-seo/<date>.sql
+corepack pnpm alchemy deploy deploy/alchemy/alchemy.run.ts --env-file .env.selfhost --stage selfhost --profile bluebridge-open-seo --dry-run
+corepack pnpm alchemy deploy deploy/alchemy/alchemy.run.ts --env-file .env.selfhost --stage selfhost --profile bluebridge-open-seo --yes
 ```
+
+If Alchemy reports "Cloudflare OAuth refresh failed", run `corepack pnpm alchemy login deploy/alchemy/alchemy.run.ts --profile bluebridge-open-seo --configure` in an interactive terminal. Choose OAuth, customize scopes, and add `access:write` to the defaults.
+
+Updated 2026-12-27 to upstream v0.1.38 (48 D1 migrations, 96 total).
 
 Always set ALCHEMY_PROFILE in the environment as well as the CLI profile flag. Bootstrap attempted to use the default profile without that environment variable with this Alchemy version. The state store is already bootstrapped; do not recreate it.
 
